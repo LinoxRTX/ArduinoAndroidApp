@@ -1,3 +1,18 @@
-# Default ignored files
-/shelf/
-/workspace.xml
+# Archivos de compilación generados por Android Studio
+/build
+/app/build
+
+# Archivos de configuración local (no deben compartirse)
+.idea/
+.gradle/
+local.properties
+
+# Archivos de sistema operativo (macOS)
+.DS_Store
+
+# Archivos de log
+*.log
+
+# Archivo de configuración de Firebase (¡MUY IMPORTANTE!)
+# Contiene claves sensibles y no debe subirse a un repositorio público.
+google-services.json
