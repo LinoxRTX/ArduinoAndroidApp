@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "308503311979",
+    "project_id": "arduino-10d91",
+    "storage_bucket": "arduino-10d91.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:308503311979:android:692b27e508cf15ac0f232e",
+        "android_client_info": {
+          "package_name": "com.example.arduino"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC1PnemxvZj0i1e7c9akPl9cjfoHJ8-1I8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
