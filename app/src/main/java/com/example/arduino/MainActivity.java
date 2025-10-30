@@ -21,49 +21,92 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
+import android.Manifest; // Para los permisos
+import android.content.pm.PackageManager;
+import android.location.Address;
+import android.location.Geocoder;
+import android.location.Location;
+import android.util.Log;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import com.google.android.gms.location.FusedLocationProviderClient; // El cliente de GPS
+import com.google.android.gms.location.LocationServices;
+import com.google.android.gms.location.Priority;
+import com.google.android.gms.tasks.CancellationTokenSource;
+import java.io.IOException;
 
 public class MainActivity extends AppCompatActivity {
 
     // aqui se declaran las variables para los elementos visuales de la pantalla.
-    // Son como "accesos directos" a los botones y textos que diseñamos en el XML.
     private Button btnIniciarPararVuelta;
-    private RecyclerView recyclerViewRecorridos; // La tabla del historial.
+    private RecyclerView recyclerViewRecorridos;
     private TextView tvEstado, tvVelocidad, tvDistancia, tvDuracion;
+    private TextView tvFooterUbicacion; // <-- VARIABLE AGREGADA para el footer
 
     // aqui se declaran las variables para la lógica principal de la aplicación.
-    private RecorridoAdapter recorridoAdapter; // El "puente" que conecta los datos con la tabla.
-    private List<Recorrido> listaDeRecorridos; // La lista que guarda los datos del historial.
-    private DatabaseReference databaseReference; // El objeto principal para hablar con nuestra base de datos en Firebase.
+    private RecorridoAdapter recorridoAdapter;
+    private List<Recorrido> listaDeRecorridos;
+    private DatabaseReference databaseReference;
+
+    // --- Variables de GPS que estamos agregando ---
+    private FusedLocationProviderClient fusedLocationClient;
+    private ActivityResultLauncher<String> requestPermissionLauncher;
 
     // aqui se guardan los datos del recorrido que está sucediendo ahora mismo.
-    private boolean isRecorridoActivo = false; // Nos dice si una vuelta está en curso o no.
-    private long tiempoInicioMilisegundos = 0; // Guarda el momento exacto en que se inició la vuelta.
+    private boolean isRecorridoActivo = false;
+    private long tiempoInicioMilisegundos = 0;
     private double velocidadActualKmh = 0.0;
     private double distanciaAcumuladaMetros = 0.0;
-    private int contadorLecturasVelocidad = 0; // Para calcular la velocidad media al final.
+    private int contadorLecturasVelocidad = 0;
     private double sumaTotalVelocidades = 0.0;
 
-    // aqui se declaran herramientas para la simulación.
-    private final Handler actualizadorUI = new Handler(Looper.getMainLooper()); // Un "ayudante" que puede ejecutar tareas repetitivas cada cierto tiempo.
-    private final Random random = new Random(); // Para generar números aleatorios en la simulación.
-    private static final int INTERVALO_ACTUALIZACION_MS = 1000; // Define que la pantalla se actualizará cada 1000 milisegundos (1 segundo).
+    // aqui se declaran herramientas para la simulación (que ahora usaremos para el timer).
+    private final Handler actualizadorUI = new Handler(Looper.getMainLooper());
+    private final Random random = new Random();
+    private static final int INTERVALO_ACTUALIZACION_MS = 1000;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // aqui se ejecuta todo el código de configuración cuando la app se inicia.
+        // aqui se ejecuta todo el codigo de configuración cuando la app se inicia.
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main); // Carga el diseño visual desde activity_main.xml.
 
         inicializarVistas(); // Conecta las variables con los elementos visuales.
+
+        // --- INICIO DE CONFIGURACIÓN DE GPS ---
+        // aqui se inicializa el cliente de GPS.
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
+
+        // aqui se prepara el lanzador que gestionará la respuesta del usuario al diálogo de permisos.
+        requestPermissionLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestPermission(),
+                isGranted -> {
+                    if (isGranted) {
+                        Log.d("MainActivity", "Permiso de ubicación concedido.");
+                        getLocation(); // Si el usuario da permiso, obtenemos la ubicación.
+                    } else {
+                        Log.d("MainActivity", "Permiso de ubicación denegado.");
+                        tvFooterUbicacion.setText("Ubicación denegada.");
+                    }
+                }
+        );
+
+        // aqui se revisa si ya tenemos permiso; si no, lo pide.
+        checkAndRequestLocationPermission();
+        // --- FIN DE CONFIGURACIÓN DE GPS ---
+
+
         databaseReference = FirebaseDatabase.getInstance("https://arduino-10d91-default-rtdb.firebaseio.com").getReference("recorridos"); // Establece la conexión con Firebase.
         configurarRecyclerView(); // Prepara la tabla del historial.
 
         // aqui se le dice al botón qué hacer cuando el usuario le hace clic.
         btnIniciarPararVuelta.setOnClickListener(v -> {
             if (!isRecorridoActivo) {
-                iniciarVuelta(); // Si no hay una vuelta activa, la inicia.
+                iniciarVuelta();
             } else {
-                pararYGuardarVuelta(); // Si ya hay una vuelta activa, la detiene y guarda.
+                pararYGuardarVuelta();
             }
         });
 
@@ -78,34 +121,33 @@ public class MainActivity extends AppCompatActivity {
         tvVelocidad = findViewById(R.id.tvVelocidad);
         tvDistancia = findViewById(R.id.tvDistancia);
         tvDuracion = findViewById(R.id.tvDuracion);
+        tvFooterUbicacion = findViewById(R.id.tvFooterUbicacion); // <-- LÍNEA AGREGADA
     }
 
     private void configurarRecyclerView() {
         // aqui se prepara la tabla (RecyclerView) para que esté lista para mostrar el historial.
-        listaDeRecorridos = new ArrayList<>(); // Crea una lista vacía para los datos.
-        recorridoAdapter = new RecorridoAdapter(listaDeRecorridos); // Crea el "puente" y le pasa la lista.
-        recyclerViewRecorridos.setLayoutManager(new LinearLayoutManager(this)); // Le dice a la tabla que muestre las filas una debajo de la otra.
-        recyclerViewRecorridos.setAdapter(recorridoAdapter); // Conecta la tabla con el "puente".
+        listaDeRecorridos = new ArrayList<>();
+        recorridoAdapter = new RecorridoAdapter(listaDeRecorridos);
+        recyclerViewRecorridos.setLayoutManager(new LinearLayoutManager(this));
+        recyclerViewRecorridos.setAdapter(recorridoAdapter);
     }
 
     private void escucharCambiosEnFirebase() {
         // aqui la app se queda escuchando si hay datos nuevos en Firebase para actualizar la tabla.
-        // Se ejecuta una vez al inicio y luego cada vez que algo cambia en la base de datos.
         databaseReference.orderByKey().addValueEventListener(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot dataSnapshot) {
-                listaDeRecorridos.clear(); // Borra la lista local para no duplicar los datos.
+                listaDeRecorridos.clear();
                 for (DataSnapshot snapshot : dataSnapshot.getChildren()) {
-                    Recorrido recorrido = snapshot.getValue(Recorrido.class); // Convierte los datos de Firebase a un objeto Recorrido.
+                    Recorrido recorrido = snapshot.getValue(Recorrido.class);
                     if (recorrido != null) {
-                        listaDeRecorridos.add(0, recorrido); // Añade el recorrido al principio de la lista para que el más nuevo salga primero.
+                        listaDeRecorridos.add(0, recorrido);
                     }
                 }
-                recorridoAdapter.notifyDataSetChanged(); // Avisa a la tabla que tiene nuevos datos y debe redibujarse.
+                recorridoAdapter.notifyDataSetChanged();
             }
             @Override
             public void onCancelled(@NonNull DatabaseError error) {
-                // aqui se ejecuta si hay un error de conexión o permisos.
                 tvEstado.setText("Error al cargar datos.");
                 tvEstado.setTextColor(Color.RED);
             }
@@ -114,31 +156,28 @@ public class MainActivity extends AppCompatActivity {
 
     private void iniciarVuelta() {
         // aqui funciona la lógica cuando se presiona el botón "Iniciar Vuelta".
-        isRecorridoActivo = true; // Cambia el estado para indicar que la vuelta está en curso.
+        isRecorridoActivo = true;
         btnIniciarPararVuelta.setText("Parar y Guardar Vuelta");
-        btnIniciarPararVuelta.setBackgroundColor(Color.parseColor("#D32F2F")); // Cambia el color del botón a rojo.
+        btnIniciarPararVuelta.setBackgroundColor(Color.parseColor("#D32F2F"));
         tvEstado.setText("Recorrido en progreso...");
         tvEstado.setTextColor(Color.DKGRAY);
-
-        // aqui se reinician todos los contadores a cero para empezar la nueva vuelta.
         distanciaAcumuladaMetros = 0.0;
         sumaTotalVelocidades = 0.0;
         contadorLecturasVelocidad = 0;
-        tiempoInicioMilisegundos = System.currentTimeMillis(); // Guarda la hora exacta del inicio.
-
-        actualizadorUI.post(actualizadorDeDatos); // Inicia el ciclo de actualización de datos.
+        tiempoInicioMilisegundos = System.currentTimeMillis();
+        actualizadorUI.post(actualizadorDeDatos);
     }
 
     private final Runnable actualizadorDeDatos = new Runnable() {
         @Override
         public void run() {
             // aqui se simulan los datos del Arduino cada segundo.
-            if (!isRecorridoActivo) return; // Si la vuelta se detuvo, este código deja de ejecutarse.
+            if (!isRecorridoActivo) return;
 
             // AQUI es donde se leerían los datos reales del Arduino. Por ahora, se inventan.
-            velocidadActualKmh = 15 + random.nextDouble() * 10; // Genera una velocidad aleatoria entre 15 y 25.
+            velocidadActualKmh = 15 + random.nextDouble() * 10;
             double metrosPorSegundo = velocidadActualKmh * 1000 / 3600;
-            distanciaAcumuladaMetros += metrosPorSegundo; // Suma la distancia recorrida en el último segundo.
+            distanciaAcumuladaMetros += metrosPorSegundo;
 
             sumaTotalVelocidades += velocidadActualKmh;
             contadorLecturasVelocidad++;
@@ -162,28 +201,26 @@ public class MainActivity extends AppCompatActivity {
 
     private void pararYGuardarVuelta() {
         // aqui funciona la lógica cuando se presiona "Parar y Guardar Vuelta".
-        isRecorridoActivo = false; // Detiene el estado activo.
-        actualizadorUI.removeCallbacks(actualizadorDeDatos); // Detiene el ciclo de actualizaciones.
+        isRecorridoActivo = false;
+        actualizadorUI.removeCallbacks(actualizadorDeDatos);
         btnIniciarPararVuelta.setText("Iniciar Vuelta");
-        btnIniciarPararVuelta.setBackgroundColor(Color.parseColor("#388E3C")); // Cambia el color del botón a verde.
+        btnIniciarPararVuelta.setBackgroundColor(Color.parseColor("#388E3C"));
         tvEstado.setText("Generando ID y guardando...");
 
         // aqui se busca el último ID en Firebase para crear el siguiente de forma incremental.
-        Query ultimaVueltaQuery = databaseReference.orderByKey().limitToLast(1); // Pide solo el último registro.
+        Query ultimaVueltaQuery = databaseReference.orderByKey().limitToLast(1);
         ultimaVueltaQuery.addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot dataSnapshot) {
                 String nuevoId;
                 if (dataSnapshot.exists()) {
-                    // Si ya hay datos, toma el último ID, lo convierte a número y le suma 1.
                     String ultimoId = dataSnapshot.getChildren().iterator().next().getKey();
                     int siguienteNumeroId = Integer.parseInt(ultimoId) + 1;
-                    nuevoId = String.format(Locale.US, "%06d", siguienteNumeroId); // Lo formatea para que tenga 6 dígitos (ej: 000002).
+                    nuevoId = String.format(Locale.US, "%06d", siguienteNumeroId);
                 } else {
-                    // Si no hay datos, este es el primer recorrido.
                     nuevoId = "000001";
                 }
-                guardarDatosDeVuelta(nuevoId); // Llama al método que guarda todo en Firebase.
+                guardarDatosDeVuelta(nuevoId);
             }
 
             @Override
@@ -197,24 +234,91 @@ public class MainActivity extends AppCompatActivity {
     private void guardarDatosDeVuelta(String recorridoId) {
         // aqui se calculan los datos finales y se guardan en Firebase.
         long duracionSegundos = TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis() - tiempoInicioMilisegundos);
-        double velocidadMediaKmh = (contadorLecturasVelocidad > 0) ? sumaTotalVelocidades / contadorLecturasVelocidad : 0.0; // Calcula el promedio.
-
-        // aqui se crea el objeto Recorrido con todos los datos finales.
+        double velocidadMediaKmh = (contadorLecturasVelocidad > 0) ? sumaTotalVelocidades / contadorLecturasVelocidad : 0.0;
         Recorrido nuevoRecorrido = new Recorrido(recorridoId, distanciaAcumuladaMetros, velocidadMediaKmh, duracionSegundos);
-
-        // aqui se sube el objeto a Firebase usando el ID incremental.
         databaseReference.child(recorridoId).setValue(nuevoRecorrido)
                 .addOnSuccessListener(aVoid -> {
-                    // aqui se ejecuta si los datos se guardaron con éxito.
                     tvEstado.setText("¡Vuelta " + recorridoId + " guardada!");
                     tvEstado.setTextColor(Color.parseColor("#388E3C"));
                 })
                 .addOnFailureListener(e -> {
-                    // aqui se ejecuta si hubo un error al guardar.
                     tvEstado.setText("Error al guardar la vuelta.");
                     tvEstado.setTextColor(Color.RED);
                 });
+        tiempoInicioMilisegundos = 0;
+    }
 
-        tiempoInicioMilisegundos = 0; // Reinicia el temporizador.
+    // ===================================================================
+    // --- MÉTODOS DE GPS AGREGADOS ---
+    // ===================================================================
+
+    // aqui se verifica si la app tiene permiso; si no, lo pide.
+    private void checkAndRequestLocationPermission() {
+        String permission = android.Manifest.permission.ACCESS_FINE_LOCATION;
+        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) {
+            getLocation();
+        } else {
+            requestPermissionLauncher.launch(permission);
+        }
+    }
+
+    // aqui se obtiene la ubicación actual del GPS.
+    private void getLocation() {
+        // aqui se revisa de nuevo si tenemos permiso, por seguridad.
+        if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+                ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            tvFooterUbicacion.setText("Error: Permiso no concedido.");
+            return;
+        }
+
+        CancellationTokenSource cancellationTokenSource = new CancellationTokenSource();
+        fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancellationTokenSource.getToken())
+                .addOnSuccessListener(this, location -> {
+                    // aqui se ejecuta si el GPS encontró la ubicación.
+                    if (location != null) {
+                        Log.d("MainActivity", "Ubicación ACTUAL obtenida: " + location.getLatitude() + ", " + location.getLongitude());
+                        getCityName(location.getLatitude(), location.getLongitude());
+                    } else {
+                        Log.w("MainActivity", "getCurrentLocation devolvió null.");
+                        tvFooterUbicacion.setText("No se pudo obtener ubicación.");
+                    }
+                })
+                .addOnFailureListener(this, e -> {
+                    // aqui se ejecuta si hubo un error con el GPS.
+                    Log.e("MainActivity", "Error al obtener ubicación actual", e);
+                    tvFooterUbicacion.setText("Error al obtener ubicación.");
+                });
+    }
+
+    // aqui se convierten las coordenadas (Latitud, Longitud) en un nombre de Ciudad y País.
+    private void getCityName(double latitude, double longitude) {
+        // esto debe correr en un hilo secundario para no bloquear la app.
+        new Thread(() -> {
+            Geocoder geocoder = new Geocoder(this, Locale.getDefault());
+            try {
+                List<Address> addresses = geocoder.getFromLocation(latitude, longitude, 1);
+                if (addresses != null && !addresses.isEmpty()) {
+                    Address address = addresses.get(0);
+                    String city = address.getLocality();
+                    String country = address.getCountryName();
+                    String locationText = (city != null) ? city + ", " + country : country;
+
+                    // aqui se actualiza el texto del footer en el hilo principal.
+                    runOnUiThread(() -> {
+                        if (locationText != null && !locationText.isEmpty()) {
+                            tvFooterUbicacion.setText(locationText);
+                        } else {
+                            tvFooterUbicacion.setText("Ubicación desconocida");
+                        }
+                    });
+                } else {
+                    Log.w("MainActivity", "Geocoder no encontró direcciones.");
+                    runOnUiThread(() -> tvFooterUbicacion.setText("Ubicación desconocida"));
+                }
+            } catch (IOException e) {
+                Log.e("MainActivity", "Error de Geocoder", e);
+                runOnUiThread(() -> tvFooterUbicacion.setText("Error de red de ubicación"));
+            }
+        }).start();
     }
 }
