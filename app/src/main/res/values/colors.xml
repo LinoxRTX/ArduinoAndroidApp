@@ -2,4 +2,9 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+
+    <color name="windrider_dark_blue">#16407D</color>
+    <color name="windrider_bright_blue">#1E66D8</color>
+    <color name="windrider_cyan">#63BCE9</color>
+    <color name="windrider_yellow">#FFBC11</color>
 </resources>

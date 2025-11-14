@@ -93,20 +93,36 @@
         </LinearLayout>
     </androidx.cardview.widget.CardView>
 
+
     <Button
         android:id="@+id/btnIniciarPararVuelta"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
         android:layout_marginTop="24dp"
+        android:layout_marginEnd="8dp"
+        android:padding="14dp"
+        android:text="Iniciar Recorrido"
+        android:textSize="18sp"
+        app:cornerRadius="12dp"
+        app:layout_constraintEnd_toStartOf="@+id/btnAbrirMapa"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/cardViewDatos" />
+
+    <Button
+        android:id="@+id/btnAbrirMapa"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
         android:layout_marginEnd="16dp"
         android:padding="14dp"
-        android:text="Iniciar Vuelta"
+        android:text="Ver Mapa"
         android:textSize="18sp"
         app:cornerRadius="12dp"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/cardViewDatos" />
+        app:layout_constraintStart_toEndOf="@id/btnIniciarPararVuelta"
+        app:layout_constraintTop_toTopOf="@id/btnIniciarPararVuelta" />
+
 
     <TextView
         android:id="@+id/tvEstado"
@@ -122,11 +138,11 @@
 
     <TextView
         android:id="@+id/tvHistorialTitulo"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="237dp"
+        android:layout_height="29dp"
         android:layout_marginStart="16dp"
         android:layout_marginTop="32dp"
-        android:text="Historial de Vueltas"
+        android:text="Historial de Recorridos"
         android:textColor="@color/black"
         android:textSize="22sp"
         android:textStyle="bold"
